@@ -1,0 +1,195 @@
+<!-- ==========================================================================
+     index.html — TEMPLATE de composition HyperFrames (générique)
+     --------------------------------------------------------------------------
+     Copie tout le dossier short-template/ pour chaque nouvelle vidéo, puis :
+       1) mets ton thème dans theme.js
+       2) mets ta vidéo dans assets/footage.mp4 (mixée) + footage-voiceonly.mp4
+       3) remplace le tableau `segments` par ta transcription (voir Whisper)
+       4) ajuste la durée (data-duration) et les transitions
+     Le "moteur" (captions, transitions, Ken Burns, outro) ne se touche pas.
+     Voir docs/GUIDE-TECHNIQUE.md §4.
+     ========================================================================== -->
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script src="theme.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@900&display=swap');
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:1080px; height:1920px; overflow:hidden; background:#000; font-family:var(--font, Montserrat), sans-serif; }
+  #root { position:relative; width:1080px; height:1920px; overflow:hidden; background:#000; }
+
+  .bg { position:absolute; inset:0; background:#000; }
+  #stage { position:absolute; inset:0; will-change:transform, filter; }
+  #footage { width:100%; height:100%; object-fit:cover; }
+
+  /* flash blanc des transitions */
+  #flash { position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none; z-index:20; }
+
+  /* léger assombrissement des bords (plus lisible) */
+  .vignette { position:absolute; inset:0; pointer-events:none; z-index:6;
+    background:radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.45) 100%); }
+
+  /* ---------------- CAPTIONS (sous-titres animés) ---------------- */
+  #captions { position:absolute; inset:0; z-index:10; }
+  .capline { position:absolute; left:0; right:0; margin:0 auto; max-width:940px; text-align:center;
+    opacity:0; line-height:1.16; font-weight:900; font-size:var(--cap-size,52px);
+    bottom:var(--cap-bottom,230px); padding:0 30px; color:#fff;
+    text-shadow:0 4px 14px rgba(0,0,0,0.95), 0 0 22px rgba(0,0,0,0.85); }
+  .cw { display:inline-block; opacity:0; position:relative; }
+  .cw.hi { color:#fff;
+    background:linear-gradient(180deg, transparent 56%, var(--accent) 56%, var(--accent) 96%, transparent 96%);
+    background-size:0% 100%; background-repeat:no-repeat; padding:0 10px; border-radius:3px; }
+
+  /* ---------------- TRANSITION (mot géant) ---------------- */
+  #trans-word { position:absolute; left:0; right:0; top:50%; text-align:center; z-index:25;
+    opacity:0; font-weight:900; font-size:150px; color:#fff; letter-spacing:-2px;
+    text-shadow:0 8px 30px rgba(0,0,0,0.7); }
+  #trans-word .tw-acc { color:var(--accent); }
+
+  /* ---------------- OUTRO LOGO ---------------- */
+  #outro { position:absolute; inset:0; z-index:30; opacity:0; background:var(--cream, #F7F5F0);
+    display:flex; align-items:center; justify-content:center; }
+  #outro img { max-width:70%; max-height:40%; object-fit:contain; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="30.5" data-width="1080" data-height="1920">
+  <div class="bg"></div>
+  <div id="stage">
+    <!-- La vidéo est MUTED : le son vient de l'<audio> ci-dessous. -->
+    <video id="footage" src="assets/footage.mp4" data-start="0" data-duration="30" data-track-index="0" muted playsinline crossorigin="anonymous"></video>
+  </div>
+  <div id="flash"></div>
+
+  <!-- ⚠️ L'<audio> DOIT pointer sur un fichier AVEC piste audio (footage.mp4 mixé). Sinon : SILENCE. -->
+  <audio id="voice" src="assets/footage.mp4" data-start="0" data-duration="30" data-track-index="1" data-volume="1" crossorigin="anonymous"></audio>
+
+  <div class="vignette"></div>
+  <div id="captions" class="clip" data-start="0" data-duration="30" data-track-index="5"></div>
+  <div id="trans-word" class="clip" data-start="0" data-duration="30" data-track-index="8"></div>
+  <div id="outro" class="clip" data-start="0" data-duration="30" data-track-index="9"></div>
+</div>
+
+<script>
+/* ============================================================================
+   MOTEUR — ne pas modifier. On ne change que les DONNÉES plus bas (segments…).
+   ========================================================================== */
+const DURATION = 30.5;                       // durée totale (doit matcher data-duration du #root)
+const tl = gsap.timeline({ paused: true });
+window.__timelines = window.__timelines || {};
+window.__timelines["main"] = tl;
+const T = window.THEME;
+
+/* ---- Logo outro (optionnel) ---- */
+if (T.logo) {
+  const img = document.createElement("img");
+  img.src = T.logo; img.crossOrigin = "anonymous";
+  document.getElementById("outro").appendChild(img);
+}
+
+/* ---- Ken Burns (léger zoom du fond) + fondu entrée/sortie ---- */
+tl.set("#stage", { opacity: 1, scale: 1 }, 0);
+tl.fromTo("#stage", { scale: 1.03 }, { scale: 1.11, duration: DURATION, ease: "sine.inOut" }, 0);
+tl.set("#stage", { opacity: 0 }, 0);
+tl.to("#stage", { opacity: 1, duration: 0.3 }, 0.3);
+
+/* ============================================================================
+   DONNÉES — À REMPLACER pour chaque short
+   ========================================================================== */
+
+/* 1) CAPTIONS : ta transcription. Règles :
+      - pas de ponctuation collée dans "text"
+      - les mots de "hi" (surlignés) doivent EXISTER tels quels dans "text"
+      - fx ∈ "bounce" | "punch" | "split" | "slide-r"                          */
+const segments = [
+  { s: 0.00, e: 1.60, text: "Salut j'ai une question", hi: ["question"], fx: "punch" },
+  { s: 1.60, e: 3.40, text: "regarde bien ce qui suit", hi: ["bien"], fx: "bounce" },
+  { s: 3.40, e: 5.60, text: "c'est totalement gratuit aujourd'hui", hi: ["gratuit"], fx: "split" },
+  // ... ajoute tes segments ...
+];
+
+/* 2) TRANSITIONS (mot géant + blur + flash). Laisse vide si pas de transition. */
+const transitions = [
+  // { t: 12.0, word: "PARTIE 2", acc: "2", blur: 22 },
+];
+
+/* ============================================================================
+   CONSTRUCTION DES CAPTIONS (moteur — ne pas toucher)
+   ========================================================================== */
+const capRoot = document.getElementById("captions");
+const CHUNK = T.caption.chunk;
+segments.forEach((seg) => {
+  const fx = seg.fx || "bounce";
+  const words = seg.text.split(" ");
+  const chunks = [];
+  for (let i = 0; i < words.length; i += CHUNK) chunks.push(words.slice(i, i + CHUNK));
+  const slice = (seg.e - seg.s) / chunks.length;
+  chunks.forEach((ch, ci) => {
+    const line = document.createElement("div"); line.className = "capline";
+    const spans = ch.map((w) => {
+      const sp = document.createElement("span");
+      const isHi = seg.hi.includes(w);
+      sp.className = "cw" + (isHi ? " hi" : ""); sp.textContent = w;
+      line.appendChild(sp); line.appendChild(document.createTextNode(" "));
+      return { el: sp, hi: isHi };
+    });
+    capRoot.appendChild(line);
+    const t0 = seg.s + ci * slice;
+    const stg = Math.min(0.07, (slice * 0.5) / Math.max(spans.length, 1));
+    tl.set(line, { opacity: 1 }, t0);
+    if (fx === "bounce")        tl.fromTo(spans.map(s=>s.el), {opacity:0,y:32,scale:0.6}, {opacity:1,y:0,scale:1,duration:0.36,stagger:stg,ease:"back.out(2.4)"}, t0);
+    else if (fx === "punch")    tl.fromTo(spans.map(s=>s.el), {opacity:0,scale:0.3}, {opacity:1,scale:1,duration:0.30,stagger:stg,ease:"back.out(2.8)"}, t0);
+    else if (fx === "split")    tl.fromTo(spans.map(s=>s.el), {opacity:0,y:50,rotation:-8,scale:0.5}, {opacity:1,y:0,rotation:0,scale:1,duration:0.38,stagger:stg,ease:"back.out(2.2)"}, t0);
+    else if (fx === "slide-r")  tl.fromTo(spans.map(s=>s.el), {opacity:0,x:90,scale:0.85}, {opacity:1,x:0,scale:1,duration:0.36,stagger:stg,ease:"power3.out"}, t0);
+    spans.forEach((s, idx) => {                    // surlignage accent qui balaie
+      if (!s.hi) return;
+      const sweepT = t0 + idx * stg + 0.18;
+      tl.to(s.el, { backgroundSize: "100% 100%", duration: 0.32, ease: "power2.out" }, sweepT);
+      tl.to(s.el, { scale: 1.15, duration: 0.2, ease: "back.out(2.2)" }, sweepT);
+      tl.to(s.el, { scale: 1.0, duration: 0.25, ease: "power2.inOut" }, sweepT + 0.18);
+    });
+    const exitT = t0 + slice - 0.28;
+    tl.to(line, { opacity: 0, y: -14, duration: 0.28, ease: "power2.in", overwrite: "auto" }, exitT);
+    tl.set(line, { opacity: 0 }, t0 + slice);       // hard kill (obligatoire)
+  });
+});
+
+/* ============================================================================
+   TRANSITIONS (moteur — ne pas toucher)
+   ========================================================================== */
+const twEl = document.getElementById("trans-word");
+tl.set("#trans-word", { yPercent: -50 }, 0);
+transitions.forEach(({ t, word, acc, blur }) => {
+  tl.to("#stage", { filter: "blur(" + (blur||20) + "px)", duration: 0.4, ease: "power2.in" }, t - 0.45);
+  tl.to("#stage", { filter: "blur(0px)", duration: 0.6, ease: "power2.out" }, t + 0.85);
+  tl.fromTo("#flash", { opacity: 0 }, { opacity: 0.4, duration: 0.18 }, t - 0.20);
+  tl.to("#flash", { opacity: 0, duration: 0.35 }, t + 0.05);
+  const esc = acc.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const parts = word.split(new RegExp("(" + esc + ")"));
+  const html = '<span class="tw-inner">' + parts.map(p => p === acc ? '<span class="tw-acc">' + p + '</span>' : p).join('') + '</span>';
+  tl.call(() => { twEl.innerHTML = html; }, [], t - 0.35);
+  tl.fromTo("#trans-word", { opacity: 0, scale: 0.7, y: 24 }, { opacity: 1, scale: 1, y: 0, duration: 0.32, ease: "back.out(2)" }, t - 0.30);
+  tl.to("#trans-word", { scale: 1.06, duration: 0.8, ease: "sine.inOut" }, t + 0.05);
+  tl.to("#trans-word", { opacity: 0, scale: 0.94, y: -18, duration: 0.34, ease: "power2.in" }, t + 1.05);
+  tl.set("#trans-word", { opacity: 0 }, t + 1.4);   // hard kill
+});
+
+/* ============================================================================
+   OUTRO LOGO (moteur — ne pas toucher). Apparaît 1.2 s avant la fin.
+   ========================================================================== */
+if (T.logo) {
+  const oT = DURATION - 1.4;
+  tl.to("#stage", { opacity: 0, duration: 0.4 }, oT);
+  tl.fromTo("#outro", { opacity: 0 }, { opacity: 1, duration: 0.4 }, oT);
+  tl.set("#outro", { opacity: 1 }, DURATION);
+} else {
+  tl.to("#stage", { opacity: 0, duration: 0.4 }, DURATION - 0.4);
+  tl.set("#stage", { opacity: 0 }, DURATION);
+}
+</script>
+</body>
+</html>

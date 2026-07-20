@@ -1,0 +1,13 @@
+# Fichiers lourds / temporaires
+*.mp4
+*.mov
+*.wav
+*.mp3
+*.m4a
+audio16k.wav
+segments.json
+renders/
+*.log
+.DS_Store
+# Exceptions : on garde les .gitkeep
+!.gitkeep
